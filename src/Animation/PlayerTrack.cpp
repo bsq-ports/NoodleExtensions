@@ -89,7 +89,8 @@ PlayerTrack* PlayerTrack::Create(PlayerTrackObject object) {
     GameObject* roomOffset = GameObject::New_ctor("NoodleRoomOffset");
     roomOffset->SetActive(false);
     Transform* roomOffsetTransform = roomOffset->transform;
-    roomOffset->AddComponent<VRCenterAdjust*>();
+    // VRCenterAdjust reads its injected settings when the object is enabled.
+    NECaches::GameplayCoreContainer->Inject(roomOffset->AddComponent<VRCenterAdjust*>());
     roomOffsetTransform->SetParent(origin);
     roomOffset->SetActive(true);
     target->SetParent(roomOffsetTransform, true);

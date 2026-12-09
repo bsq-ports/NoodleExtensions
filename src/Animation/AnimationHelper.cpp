@@ -154,9 +154,9 @@ ObjectOffset AnimationHelper::GetObjectOffset(AnimationObjectData const& animati
 
       // Combine with track properties
       offset.positionOffset = pathPosition + (track.v2 ? properties.position : properties.offsetPosition);
-      offset.rotationOffset = pathRotation * (track.v2 ? properties.rotation : properties.offsetRotation);
+      offset.rotationOffset = (track.v2 ? properties.rotation : properties.offsetRotation) * pathRotation;
       offset.scaleOffset = pathScale * properties.scale;
-      offset.localRotationOffset = pathLocalRotation * properties.localRotation;
+      offset.localRotationOffset = properties.localRotation * pathLocalRotation;
       offset.dissolve = pathDissolve * properties.dissolve;
       offset.dissolveArrow = pathDissolveArrow * properties.dissolveArrow;
       offset.cuttable = pathCuttable * properties.cuttable;
@@ -216,9 +216,9 @@ ObjectOffset AnimationHelper::GetObjectOffset(AnimationObjectData const& animati
       // all paths are non-null by now
       // Set final property values
       offset.positionOffset = pathPosition + combinedTrackPositions;
-      offset.rotationOffset = pathRotation * combinedTrackRotations;
+      offset.rotationOffset = combinedTrackRotations * pathRotation;
       offset.scaleOffset = pathScale * combinedTrackScales;
-      offset.localRotationOffset = pathLocalRotation * combinedTrackLocalRotations;
+      offset.localRotationOffset = combinedTrackLocalRotations * pathLocalRotation;
       offset.dissolve = pathDissolve * combinedTrackDissolves;
       offset.dissolveArrow = pathDissolveArrow * combinedTrackDissolveArrows;
       offset.cuttable = pathCuttable * combinedTrackCuttables;

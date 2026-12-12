@@ -31,15 +31,16 @@ template <> struct std::hash<std::pair<TrackW, ParentObject*>> {
 static std::unordered_map<std::pair<TrackW, ParentObject*>, TrackW::CWrappedCallback> gameObjectModificationCallbacks;
 
 static void RemoveCallback(TrackW track, ParentObject* object) {
-  auto pair = std::pair(track, object);
-  track.RemoveGameObjectCallback(gameObjectModificationCallbacks[pair]);
-  gameObjectModificationCallbacks.erase(pair);
+  auto it = gameObjectModificationCallbacks.find(std::pair(track, object));
+  if (it == gameObjectModificationCallbacks.end()) return;
+  track.RemoveGameObjectCallback(it->second);
+  gameObjectModificationCallbacks.erase(it);
 }
 
 template <typename F> static void AddCallback(TrackW track, ParentObject* object, F&& f) {
-  auto pair = std::pair(track, object);
-  auto callback = track.RegisterGameObjectCallback(std::forward<F>(f));
-  gameObjectModificationCallbacks[pair] = callback;
+  if (auto callback = track.RegisterGameObjectCallback(std::forward<F>(f))) {
+    gameObjectModificationCallbacks[std::pair(track, object)] = *callback;
+  }
 }
 
 // Events.cpp
@@ -76,10 +77,11 @@ void ParentObject::UpdateDataOld(bool forced) {
 
   // DO NOT USE LAST CHECKED TIME HERE BECAUSE IT CAUSES BUGS
   // IT WAS NOT DESIGNED FOR USAGE WITH V2 TRACKS MATH
-  auto const rotation = track.GetPropertyNamed(PropertyNames::Rotation).GetQuat();
-  auto const localRotation = track.GetPropertyNamed(PropertyNames::LocalRotation).GetQuat();
-  auto const position = track.GetPropertyNamed(PropertyNames::Position).GetVec3();
-  auto const scale = track.GetPropertyNamed(PropertyNames::Scale).GetVec3();
+  auto const values = track.GetPropertiesValuesW();
+  auto const& rotation = values.rotation;
+  auto const& localRotation = values.localRotation;
+  auto const& position = values.position;
+  auto const& scale = values.scale;
 
   NEVector::Quaternion worldRotationQuaternion = startRot;
   NEVector::Vector3 positionVector = worldRotationQuaternion * (startPos * noteLinesDistance);
@@ -144,7 +146,7 @@ void ParentObject::AssignTrack(ParentTrackEventData const& parentTrackEventData)
 
   parentTrackEventData.parentTrack.RegisterGameObject(parentGameObject);
 
-  for (auto track : parentTrackEventData.childrenTracks) {
+  for (auto const& track : parentTrackEventData.childrenTracks) {
     if (track == parentTrackEventData.parentTrack) {
       NELogger::Logger.error("How could a track contain itself?");
       continue;

@@ -1,3 +1,4 @@
+#include <functional>
 #include "GlobalNamespace/BeatmapCallbacksController.hpp"
 #include "GlobalNamespace/BeatmapObjectSpawnController.hpp"
 #include "GlobalNamespace/StaticBeatmapObjectSpawnMovementData.hpp"
@@ -8,6 +9,7 @@
 #include "AssociatedData.h"
 #include "NELogger.h"
 #include "NECaches.h"
+
 
 using namespace AnimationHelper;
 using namespace GlobalNamespace;
@@ -49,47 +51,56 @@ template <typename T> constexpr std::optional<T> operator*(std::optional<T> cons
   return std::nullopt;
 }
 
+/// `pointDefinition` interpolated at `time`, or nullopt if there is none.
+template <typename T>
+static std::optional<T> InterpolateOptional(std::optional<PointDefinitionW> const& pointDefinition, float time) {
+  if (!pointDefinition) return std::nullopt;
+  bool last;
+  return pointDefinition->InterpolateAs<T>(time, last);
+}
+
+/// Path property `name` of every track at `time`, folded with `op`. Nullopt if no track has it.
+template <typename T, typename Op>
+static std::optional<T> CombinePathProperty(std::span<TrackW const> tracks, PropertyNames name, float time, Op op) {
+  std::optional<T> result;
+  for (auto const& track : tracks) {
+    auto value = track.InterpolatePathProperty<T>(name, time);
+    if (!value) continue;
+    result = result ? op(*result, *value) : *value;
+  }
+  return result;
+}
+
 std::optional<NEVector::Vector3> AnimationHelper::GetDefinitePositionOffset(AnimationObjectData const& animationData,
                                                                             std::span<TrackW const> tracks,
                                                                             float time) {
   auto const& localDefinitePosition = animationData.definitePosition;
 
   std::optional<Vector3> pathDefinitePosition =
-      localDefinitePosition ? std::optional(localDefinitePosition.InterpolateVec3(time)) : std::nullopt;
+      InterpolateOptional<Vector3>(localDefinitePosition, time);
 
   // track animation only
   if (!pathDefinitePosition && !tracks.empty()) {
-    if (tracks.size() == 1) {
-      auto track = tracks.front();
-      pathDefinitePosition = track.GetPathPropertyNamed(PropertyNames::DefinitePosition).InterpolateVec3(time);
-    } else {
-      auto positions = Animation::getPathPropertiesVec3(tracks, PropertyNames::DefinitePosition, time);
-      pathDefinitePosition = Animation::addVector3s(positions);
-    }
+    pathDefinitePosition = CombinePathProperty<Vector3>(tracks, PropertyNames::DefinitePosition, time, std::plus<>());
   }
 
   if (!pathDefinitePosition) return std::nullopt;
 
   auto const& position = animationData.position;
-  std::optional<Vector3> pathPosition = position ? std::optional(position.InterpolateVec3(time)) : std::nullopt;
-  std::optional<Vector3> trackPosition;
+  std::optional<Vector3> pathPosition = InterpolateOptional<Vector3>(position, time);
 
   std::optional<Vector3> positionOffset;
 
   if (!tracks.empty()) {
-    if (tracks.size() == 1) {
-      auto track = tracks.front();
+    bool const v2 = tracks.front().v2;
 
-      if (!pathPosition) pathPosition = track.GetPathPropertyNamed(PropertyNames::OffsetPosition).InterpolateVec3(time);
+    // OffsetPosition is aliased to Position on v2 tracks
+    auto const trackValues = TrackW::GetPropertiesValuesW(tracks);
+    std::optional<Vector3> trackPosition = Animation::Combine(
+        trackValues, v2 ? &PropertiesValuesW::position : &PropertiesValuesW::offsetPosition, std::plus<>());
 
-      trackPosition = track.GetPropertyNamed(PropertyNames::OffsetPosition).GetVec3();
-    } else {
-      trackPosition =
-          Animation::addVector3s(Animation::getPropertiesVec3(tracks, PropertyNames::OffsetPosition, TimeUnit()));
-
-      if (!pathPosition)
-        pathPosition =
-            Animation::addVector3s(Animation::getPathPropertiesVec3(tracks, PropertyNames::OffsetPosition, time));
+    if (!pathPosition) {
+      pathPosition = CombinePathProperty<Vector3>(tracks, PropertyNames::OffsetPosition, time, std::plus<>());
     }
 
     positionOffset = pathPosition + trackPosition;
@@ -115,114 +126,54 @@ ObjectOffset AnimationHelper::GetObjectOffset(AnimationObjectData const& animati
                                               float time) {
   ObjectOffset offset;
 
-  auto const& position = animationData.position;
-  auto const& rotation = animationData.rotation;
-  auto const& scale = animationData.scale;
-  auto const& localRotation = animationData.localRotation;
-  auto const& dissolve = animationData.dissolve;
-  auto const& dissolveArrow = animationData.dissolveArrow;
-  auto const& cuttable = animationData.cuttable;
-
   // Get path properties from animation data
-  std::optional<Vector3> pathPosition = position ? std::optional(position.InterpolateVec3(time)) : std::nullopt;
-  std::optional<Quaternion> pathRotation =
-      rotation ? std::optional(rotation.InterpolateQuaternion(time)) : std::nullopt;
-  std::optional<Vector3> pathScale = scale ? std::optional(scale.InterpolateVec3(time)) : std::nullopt;
-  std::optional<Quaternion> pathLocalRotation =
-      localRotation ? std::optional(localRotation.InterpolateQuaternion(time)) : std::nullopt;
-  std::optional<float> pathDissolve = dissolve ? std::optional(dissolve.InterpolateLinear(time)) : std::nullopt;
-  std::optional<float> pathDissolveArrow =
-      dissolveArrow ? std::optional(dissolveArrow.InterpolateLinear(time)) : std::nullopt;
-  std::optional<float> pathCuttable = cuttable ? std::optional(cuttable.InterpolateLinear(time)) : std::nullopt;
+  std::optional<Vector3> pathPosition = InterpolateOptional<Vector3>(animationData.position, time);
+  std::optional<Quaternion> pathRotation = InterpolateOptional<Quaternion>(animationData.rotation, time);
+  std::optional<Vector3> pathScale = InterpolateOptional<Vector3>(animationData.scale, time);
+  std::optional<Quaternion> pathLocalRotation = InterpolateOptional<Quaternion>(animationData.localRotation, time);
+  std::optional<float> pathDissolve = InterpolateOptional<float>(animationData.dissolve, time);
+  std::optional<float> pathDissolveArrow = InterpolateOptional<float>(animationData.dissolveArrow, time);
+  std::optional<float> pathCuttable = InterpolateOptional<float>(animationData.cuttable, time);
 
   if (!tracks.empty()) {
-    if (tracks.size() == 1) {
-      auto const track = tracks.front();
+    bool const v2 = tracks.front().v2;
 
-      auto pathProperties = track.GetPathPropertiesValuesW(time);
-      auto properties = track.GetPropertiesValuesW();
+    // All path and value properties of every track, fetched in bulk
+    auto const pathValues = TrackW::GetPathPropertiesValuesW(tracks, time);
+    auto const trackValues = TrackW::GetPropertiesValuesW(tracks);
 
-      // Macros to simplify getter code
-      if (!pathPosition) pathPosition = track.v2 ? pathProperties.position : pathProperties.offsetPosition;
-      if (!pathRotation) pathRotation = track.v2 ? pathProperties.rotation : pathProperties.offsetRotation;
-      if (!pathScale) pathScale = pathProperties.scale;
-      if (!pathLocalRotation) pathLocalRotation = pathProperties.localRotation;
+    auto const add = std::plus<>();
+    auto const mul = TracksAD::simd::Multiplies();
+    using Animation::Combine;
 
-      if (!pathDissolve) pathDissolve = pathProperties.dissolve;
-      if (!pathDissolveArrow) pathDissolveArrow = pathProperties.dissolveArrow;
-      if (!pathCuttable) pathCuttable = pathProperties.cuttable;
-
-      // Combine with track properties
-      offset.positionOffset = pathPosition + (track.v2 ? properties.position : properties.offsetPosition);
-      offset.rotationOffset = (track.v2 ? properties.rotation : properties.offsetRotation) * pathRotation;
-      offset.scaleOffset = pathScale * properties.scale;
-      offset.localRotationOffset = properties.localRotation * pathLocalRotation;
-      offset.dissolve = pathDissolve * properties.dissolve;
-      offset.dissolveArrow = pathDissolveArrow * properties.dissolveArrow;
-      offset.cuttable = pathCuttable * properties.cuttable;
-    } else {
-      bool v2 = tracks.front().v2;
-
-      // Multiple tracks - combine their properties
-      if (!pathPosition) {
-        auto positionPaths = Animation::getPathPropertiesVec3(tracks, v2 ? PropertyNames::Position : PropertyNames::OffsetPosition, time);
-        pathPosition = Animation::addVector3s(positionPaths);
-      }
-      if (!pathRotation) {
-        auto rotationPaths = Animation::getPathPropertiesQuat(tracks, v2 ? PropertyNames::Rotation : PropertyNames::OffsetRotation, time);
-        pathRotation = Animation::multiplyQuaternions(rotationPaths);
-      }
-      if (!pathScale) {
-        auto scalePaths = Animation::getPathPropertiesVec3(tracks, PropertyNames::Scale, time);
-        pathScale = Animation::multiplyVector3s(scalePaths);
-      }
-      if (!pathLocalRotation) {
-        auto localRotationPaths = Animation::getPathPropertiesQuat(tracks, PropertyNames::LocalRotation, time);
-        pathLocalRotation = Animation::multiplyQuaternions(localRotationPaths);
-      }
-      if (!pathDissolve) {
-        auto dissolvePaths = Animation::getPathPropertiesFloat(tracks, PropertyNames::Dissolve, time);
-        pathDissolve = Animation::multiplyFloats(dissolvePaths);
-      }
-      if (!pathDissolveArrow) {
-        auto dissolveArrowPaths = Animation::getPathPropertiesFloat(tracks, PropertyNames::DissolveArrow, time);
-        pathDissolveArrow = Animation::multiplyFloats(dissolveArrowPaths);
-      }
-      if (!pathCuttable) {
-        auto cuttablePaths = Animation::getPathPropertiesFloat(tracks, PropertyNames::Cuttable, time);
-        pathCuttable = Animation::multiplyFloats(cuttablePaths);
-      }
-
-
-      // Combine track properties with path properties
-      auto trackPositions =
-          Animation::getPropertiesVec3(tracks, v2 ? PropertyNames::Position : PropertyNames::OffsetPosition, {});
-      auto trackRotations = Animation::getPropertiesQuat(tracks, v2 ? PropertyNames::Rotation : PropertyNames::OffsetRotation, {});
-      auto trackScales = Animation::getPropertiesVec3(tracks, PropertyNames::Scale, {});
-      auto trackLocalRotations = Animation::getPropertiesQuat(tracks, PropertyNames::LocalRotation, {});
-      auto trackDissolves = Animation::getPropertiesFloat(tracks, PropertyNames::Dissolve, {});
-      auto trackDissolveArrows = Animation::getPropertiesFloat(tracks, PropertyNames::DissolveArrow, {});
-      auto trackCuttables = Animation::getPropertiesFloat(tracks, PropertyNames::Cuttable, {});
-
-      // Calculate combined track values
-      auto combinedTrackPositions = Animation::addVector3s(trackPositions);
-      auto combinedTrackRotations = Animation::multiplyQuaternions(trackRotations);
-      auto combinedTrackScales = Animation::multiplyVector3s(trackScales);
-      auto combinedTrackLocalRotations = Animation::multiplyQuaternions(trackLocalRotations);
-      auto combinedTrackDissolves = Animation::multiplyFloats(trackDissolves);
-      auto combinedTrackDissolveArrows = Animation::multiplyFloats(trackDissolveArrows);
-      auto combinedTrackCuttables = Animation::multiplyFloats(trackCuttables);
-
-      // all paths are non-null by now
-      // Set final property values
-      offset.positionOffset = pathPosition + combinedTrackPositions;
-      offset.rotationOffset = combinedTrackRotations * pathRotation;
-      offset.scaleOffset = pathScale * combinedTrackScales;
-      offset.localRotationOffset = combinedTrackLocalRotations * pathLocalRotation;
-      offset.dissolve = pathDissolve * combinedTrackDissolves;
-      offset.dissolveArrow = pathDissolveArrow * combinedTrackDissolveArrows;
-      offset.cuttable = pathCuttable * combinedTrackCuttables;
+    // v2 tracks use position/rotation in place of offsetPosition/offsetWorldRotation
+    if (!pathPosition) {
+      pathPosition =
+          Combine(pathValues, v2 ? &PathPropertiesValuesW::position : &PathPropertiesValuesW::offsetPosition, add);
     }
+    if (!pathRotation) {
+      pathRotation =
+          Combine(pathValues, v2 ? &PathPropertiesValuesW::rotation : &PathPropertiesValuesW::offsetRotation, mul);
+    }
+    if (!pathScale) pathScale = Combine(pathValues, &PathPropertiesValuesW::scale, mul);
+    if (!pathLocalRotation) pathLocalRotation = Combine(pathValues, &PathPropertiesValuesW::localRotation, mul);
+    if (!pathDissolve) pathDissolve = Combine(pathValues, &PathPropertiesValuesW::dissolve, mul);
+    if (!pathDissolveArrow) pathDissolveArrow = Combine(pathValues, &PathPropertiesValuesW::dissolveArrow, mul);
+    if (!pathCuttable) pathCuttable = Combine(pathValues, &PathPropertiesValuesW::cuttable, mul);
+
+    // Combine with track properties
+    offset.positionOffset =
+        pathPosition +
+        Combine(trackValues, v2 ? &PropertiesValuesW::position : &PropertiesValuesW::offsetPosition, add);
+    // Track rotation applies before (outside) the object's own path rotation
+    offset.rotationOffset =
+        Combine(trackValues, v2 ? &PropertiesValuesW::rotation : &PropertiesValuesW::offsetRotation, mul) *
+        pathRotation;
+    offset.scaleOffset = pathScale * Combine(trackValues, &PropertiesValuesW::scale, mul);
+    offset.localRotationOffset = Combine(trackValues, &PropertiesValuesW::localRotation, mul) * pathLocalRotation;
+    offset.dissolve = pathDissolve * Combine(trackValues, &PropertiesValuesW::dissolve, mul);
+    offset.dissolveArrow = pathDissolveArrow * Combine(trackValues, &PropertiesValuesW::dissolveArrow, mul);
+    offset.cuttable = pathCuttable * Combine(trackValues, &PropertiesValuesW::cuttable, mul);
   } else {
     // No tracks - use animation data only
     offset.positionOffset = pathPosition;

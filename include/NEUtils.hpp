@@ -43,24 +43,13 @@ template <typename ToCast, typename List> inline auto of_type(List list) {
 inline std::optional<float> getTimeProp(std::span<TrackW const> tracks) {
   if (tracks.empty()) return std::nullopt;
 
-  TrackW timeTrack;
+  if (tracks.size() == 1) return tracks.front().GetPropertyValue<float>(PropertyNames::Time);
 
-  if (tracks.size() > 1) {
-    auto trackIt = std::find_if(tracks.begin(), tracks.end(),
-                                [](TrackW track) { return track.GetPropertyNamed(PropertyNames::Time).GetFloat(); });
-
-    if (trackIt != tracks.end()) {
-      timeTrack = *trackIt;
-    }
-  } else {
-    timeTrack = tracks.front();
+  // first track with a time, reading every track's values in one FFI call
+  for (auto const& values : TrackW::GetPropertiesValuesW(tracks)) {
+    if (values.time) return values.time;
   }
-
-  if (!timeTrack) return std::nullopt;
-  PropertyW const& timeProperty = timeTrack.GetPropertyNamed(PropertyNames::Time);
-  if (!timeProperty) return std::nullopt;
-  
-  return timeProperty.GetFloat();
+  return std::nullopt;
 }
 
 // Port of MathF.Approximately

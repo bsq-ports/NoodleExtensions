@@ -22,14 +22,14 @@ class Renderer;
 }
 
 struct AnimationObjectData {
-  PointDefinitionW position = PointDefinitionW(nullptr);
-  PointDefinitionW rotation = PointDefinitionW(nullptr);
-  PointDefinitionW scale = PointDefinitionW(nullptr);
-  PointDefinitionW localRotation = PointDefinitionW(nullptr);
-  PointDefinitionW dissolve = PointDefinitionW(nullptr);
-  PointDefinitionW dissolveArrow = PointDefinitionW(nullptr);
-  PointDefinitionW cuttable = PointDefinitionW(nullptr);
-  PointDefinitionW definitePosition = PointDefinitionW(nullptr);
+  std::optional<PointDefinitionW> position;
+  std::optional<PointDefinitionW> rotation;
+  std::optional<PointDefinitionW> scale;
+  std::optional<PointDefinitionW> localRotation;
+  std::optional<PointDefinitionW> dissolve;
+  std::optional<PointDefinitionW> dissolveArrow;
+  std::optional<PointDefinitionW> cuttable;
+  std::optional<PointDefinitionW> definitePosition;
   bool parsed = false;
 
   AnimationObjectData() = default;

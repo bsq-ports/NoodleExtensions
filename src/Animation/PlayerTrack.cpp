@@ -210,11 +210,10 @@ void PlayerTrack::UpdateDataOld() {
 
   // DO NOT USE LAST CHECKED TIME HERE BECAUSE IT CAUSES BUGS
   // IT WAS NOT DESIGNED FOR USAGE WITH V2 TRACKS MATH
-  std::optional<NEVector::Quaternion> rotation = track.GetPropertyNamed(PropertyNames::Rotation).GetQuat();
-  std::optional<NEVector::Vector3> position =
-      track.GetPropertyNamed(PropertyNames::Position).GetVec3();
-  std::optional<NEVector::Quaternion> localRotation =
-      track.GetPropertyNamed(PropertyNames::LocalRotation).GetQuat();
+  auto const values = track.GetPropertiesValuesW();
+  std::optional<NEVector::Quaternion> rotation = values.rotation;
+  std::optional<NEVector::Vector3> position = values.position;
+  std::optional<NEVector::Quaternion> localRotation = values.localRotation;
 
   if (NECaches::LeftHandedMode) {
     rotation = Animation::MirrorQuaternionNullable(rotation);
